@@ -31,92 +31,174 @@ def add_field_data(lava_properties, field_file):
 
     flow_length = None
 
-    if field_file and os.path.exists(field_file):
+    if not field_file or not os.path.exists(field_file):
+        return None
 
-        field_distance_temp = []
-        field_temp = []
+    field_distance_temp = []
+    field_temp = []
+    field_temp_error = []
 
-        field_distance_crystals = []
-        field_crystals = []
+    field_distance_crystals = []
+    field_crystals = []
+    field_crystals_error = []
 
-        field_distance_bubbles = []
-        field_bubbles = []
+    field_distance_bubbles = []
+    field_bubbles = []
+    field_bubbles_error = []
 
-        field_distance_visco = []
-        field_visco = []
+    field_distance_visco = []
+    field_visco = []
 
-        field_distance_width = []
-        field_width = []
 
-        with open(field_file) as csvf:
-            csvreader = csv.DictReader(csvf, delimiter=";")
+    field_distance_width = []
+    field_width = []
+    field_width_error = []
 
-            for row in csvreader:
+    valid_distances = []
 
-                distance = row.get("Distance(m)", "").strip()
+    def get_float(row, column):
+        value = row.get(column, "")
+        if value is None:
+            return None
+        value = str(value).strip().replace(",", ".")
+        if not value:
+            return None
+        try:
+            return float(value)
+        except ValueError:
+            return None
 
-                if not distance:
-                    continue
+    with open(field_file, newline="", encoding="utf-8-sig") as csvf:
+        csvreader = csv.DictReader(csvf, delimiter=";")
 
-                distance = float(distance)
+        for row in csvreader:
+            distance = get_float(row, "Distance(m)")
+            if distance is None:
+                continue
 
-                # Last valid distance = observed runout
-                flow_length = distance
+            valid_distances.append(distance)
 
-                # Temperature
-                value = row.get("glass_temp", "").strip()
-                if value:
-                    field_distance_temp.append(distance)
-                    field_temp.append(float(value))
+            # ---------------------------------------------------------
+            # Temperature
+            # ---------------------------------------------------------
+            value = get_float(row, "glass_temp")
+            if value is not None:
+                field_distance_temp.append(distance)
+                field_temp.append(value)
+                error = get_float(row, "Error_temp")
+                field_temp_error.append(0.0 if error is None else error)
 
-                # Crystal fraction
-                value = row.get("crystal_fraction", "").strip()
-                if value:
-                    field_distance_crystals.append(distance)
-                    field_crystals.append(float(value))
+            # ---------------------------------------------------------
+            # Crystal fraction
+            # values are given in percent (e.g. 49.4), whereas
+            # PyFLOWGO plots crystal fraction from 0 to 1.
+            # ---------------------------------------------------------
+            value = get_float(row, "Xstal_fraction")
+            if value is not None:
+                if value > 1.0:
+                    value /= 100.0
 
-                # Bubble fraction
-                value = row.get("bubble_fraction", "").strip()
-                if value:
-                    field_distance_bubbles.append(distance)
-                    field_bubbles.append(float(value))
+                field_distance_crystals.append(distance)
+                field_crystals.append(value)
 
-                # Viscosity
-                value = row.get("Viscosity(Pas)", "").strip()
-                if value:
-                    field_distance_visco.append(distance)
-                    field_visco.append(float(value))
+                error = get_float(row, "Error_xstals")
+                if error is None:
+                    error = 0.0
+                elif error > 1.0:
+                    error /= 100.0
+                field_crystals_error.append(error)
 
-                # Width
-                value = row.get("width(m)", "").strip()
-                if value:
-                    field_distance_width.append(distance)
-                    field_width.append(float(value))
+            # ---------------------------------------------------------
+            # Bubble fraction
+            # ---------------------------------------------------------
+            value = get_float(row, "Bubble_fraction")
+            if value is not None:
+                if value > 1.0:
+                    value /= 100.0
 
-        if field_temp:
-            lava_properties.axes[0].plot(
-                field_distance_temp, field_temp, "ro", label="Field data"
-            )
+                field_distance_bubbles.append(distance)
+                field_bubbles.append(value)
 
-        if field_crystals:
-            lava_properties.axes[1].plot(
-                field_distance_crystals, field_crystals, "ro", label="Field data"
-            )
+                error = get_float(row, "Error_bubbles")
+                if error is None:
+                    error = 0.0
+                elif error > 1.0:
+                    error /= 100.0
+                field_bubbles_error.append(error)
 
-        if field_bubbles:
-            lava_properties.axes[2].plot(
-                field_distance_bubbles, field_bubbles, "ro", label="Field data"
-            )
+            # ---------------------------------------------------------
+            # Viscosity: plot both ML22 estimates
+            # ---------------------------------------------------------
+            value = get_float(row, "Viscosity(Pas)")
+            if value is not None:
+                field_distance_visco.append(distance)
+                field_visc.append(value)
+
+
+            # ---------------------------------------------------------
+            # Channel width
+            # ---------------------------------------------------------
+            value = get_float(row, "Mesured_width(m)")
+            if value is not None:
+                field_distance_width.append(distance)
+                field_width.append(value)
+                error = get_float(row, "error")
+                field_width_error.append(0.0 if error is None else error)
+
+    # -------------------------------------------------------------
+    # Add observations to PyFLOWGO axes
+    # -------------------------------------------------------------
+
+    if field_temp:
+        lava_properties.axes[0].errorbar(
+            field_distance_temp,
+            field_temp,
+            yerr=field_temp_error,
+            fmt="o",
+            color="red",
+            capsize=3,
+            label="field data"
+        )
+
+    if field_crystals:
+        lava_properties.axes[1].errorbar(
+            field_distance_crystals,
+            field_crystals,
+            yerr=field_crystals_error,
+            fmt="o",
+            color="red",
+            capsize=3
+        )
+
+    if field_bubbles:
+        lava_properties.axes[2].errorbar(
+            field_distance_bubbles,
+            field_bubbles,
+            yerr=field_bubbles_error,
+            fmt="o",
+            capsize=3,
+            color="red"
+        )
 
         if field_visco:
             lava_properties.axes[3].plot(
                 field_distance_visco, field_visco, "ro", label="Field data"
             )
 
-        if field_width:
-            lava_properties.axes[6].plot(
-                field_distance_width, field_width, "ro", label="Field data"
-            )
+    if field_width:
+        lava_properties.axes[6].errorbar(
+            field_distance_width,
+            field_width,
+            yerr=field_width_error,
+            fmt="o",
+            color="red",
+            capsize=3
+        )
+
+    # not sorted by distance, so never use the final row.
+    flow_length = max(valid_distances) if valid_distances else None
+
+    print(f"Observed flow length from field data: {flow_length} m")
 
     return flow_length
 
